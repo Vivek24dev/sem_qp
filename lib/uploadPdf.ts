@@ -1,6 +1,7 @@
 import { collection, doc, serverTimestamp, setDoc } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { db } from "@/firebase/firestore";
+import { getFirebaseErrorMessage } from "@/lib/firebaseError";
 import { storage } from "@/firebase/storage";
 import type { Paper } from "@/types/paper";
 
@@ -40,27 +41,31 @@ export async function uploadPdf({ subjectId, title, file }: UploadPdfInput) {
   const storagePath = `papers/${subjectId}/${Date.now()}-${safeFileName(file.name)}`;
   const fileRef = ref(bucket, storagePath);
 
-  await uploadBytes(fileRef, file, {
-    contentType: "application/pdf",
-  });
+  try {
+    await uploadBytes(fileRef, file, {
+      contentType: "application/pdf",
+    });
 
-  const pdfUrl = await getDownloadURL(fileRef);
-  const paper = {
-    id: paperRef.id,
-    subjectId,
-    title: title.trim(),
-    pdfUrl,
-    uploadedAt: serverTimestamp(),
-    downloadCount: 0,
-    storagePath,
-  };
+    const pdfUrl = await getDownloadURL(fileRef);
+    const paper = {
+      id: paperRef.id,
+      subjectId,
+      title: title.trim(),
+      pdfUrl,
+      uploadedAt: serverTimestamp(),
+      downloadCount: 0,
+      storagePath,
+    };
 
-  await setDoc(paperRef, paper);
+    await setDoc(paperRef, paper);
 
-  return {
-    ...paper,
-    uploadedAt: new Date(),
-  } satisfies Paper;
+    return {
+      ...paper,
+      uploadedAt: new Date(),
+    } satisfies Paper;
+  } catch (error) {
+    throw new Error(getFirebaseErrorMessage(error, "Could not upload PDF."));
+  }
 }
 
 export async function addPdfLink({
@@ -84,21 +89,25 @@ export async function addPdfLink({
 
   const normalizedUrl = normalizePdfUrl(pdfUrl);
   const paperRef = doc(collection(firestore, "papers"));
-  const paper = {
-    id: paperRef.id,
-    subjectId,
-    title: title.trim(),
-    pdfUrl: normalizedUrl,
-    uploadedAt: serverTimestamp(),
-    downloadCount: 0,
-  };
+  try {
+    const paper = {
+      id: paperRef.id,
+      subjectId,
+      title: title.trim(),
+      pdfUrl: normalizedUrl,
+      uploadedAt: serverTimestamp(),
+      downloadCount: 0,
+    };
 
-  await setDoc(paperRef, paper);
+    await setDoc(paperRef, paper);
 
-  return {
-    ...paper,
-    uploadedAt: new Date(),
-  } satisfies Paper;
+    return {
+      ...paper,
+      uploadedAt: new Date(),
+    } satisfies Paper;
+  } catch (error) {
+    throw new Error(getFirebaseErrorMessage(error, "Could not save paper."));
+  }
 }
 
 function safeFileName(fileName: string) {

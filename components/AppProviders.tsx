@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Toaster } from "react-hot-toast";
+import { AuthProvider } from "@/components/AuthProvider";
 
 export default function AppProviders({
   children,
@@ -9,7 +10,7 @@ export default function AppProviders({
   children: ReactNode;
 }>) {
   return (
-    <>
+    <AuthProvider>
       {children}
       <Toaster
         position="top-center"
@@ -22,6 +23,6 @@ export default function AppProviders({
           },
         }}
       />
-    </>
+    </AuthProvider>
   );
 }

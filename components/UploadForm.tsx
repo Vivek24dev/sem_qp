@@ -1,9 +1,16 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import {
+  startTransition,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import toast from "react-hot-toast";
 import { Link2, UploadCloud } from "lucide-react";
 import GlassCard from "@/components/GlassCard";
+import { addPaperToCache } from "@/hooks/usePapers";
+import { changeSubjectPaperCount } from "@/hooks/useSubjects";
 import { addPdfLink, uploadPdf } from "@/lib/uploadPdf";
 import type { Subject } from "@/types/subject";
 
@@ -29,10 +36,14 @@ export default function UploadForm({ subjects }: { subjects: Subject[] }) {
           return;
         }
 
-        await uploadPdf({ subjectId, title, file });
+        const paper = await uploadPdf({ subjectId, title, file });
+        addPaperToCache(paper);
+        changeSubjectPaperCount(subjectId, 1);
         toast.success("PDF uploaded");
       } else {
-        await addPdfLink({ subjectId, title, pdfUrl });
+        const paper = await addPdfLink({ subjectId, title, pdfUrl });
+        addPaperToCache(paper);
+        changeSubjectPaperCount(subjectId, 1);
         toast.success("PDF link added");
       }
 
@@ -45,10 +56,12 @@ export default function UploadForm({ subjects }: { subjects: Subject[] }) {
   }
 
   function resetForm() {
-    setSubjectId("");
-    setTitle("");
-    setFile(null);
-    setPdfUrl("");
+    startTransition(() => {
+      setSubjectId("");
+      setTitle("");
+      setFile(null);
+      setPdfUrl("");
+    });
 
     if (fileInputRef.current) {
       fileInputRef.current.value = "";

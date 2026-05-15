@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import EmptyState from "@/components/EmptyState";
 import LoadingSkeleton from "@/components/LoadingSkeleton";
@@ -26,17 +26,18 @@ function SubjectPageContent() {
   const { subjects } = useSubjects();
   const { papers, loading, error } = usePapers(subjectId);
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const subject = subjects.find((item) => item.id === subjectId);
 
   const filteredPapers = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const term = deferredSearch.trim().toLowerCase();
 
     if (!term) {
       return papers;
     }
 
     return papers.filter((paper) => paper.title.toLowerCase().includes(term));
-  }, [papers, search]);
+  }, [deferredSearch, papers]);
 
   return (
     <>

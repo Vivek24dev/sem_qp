@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { motion } from "framer-motion";
 import toast from "react-hot-toast";
 import { Download, Eye, FileText } from "lucide-react";
 import { formatDate } from "@/lib/formatDate";
+import { updatePaperInCache } from "@/hooks/usePaper";
+import { updatePaperInLists } from "@/hooks/usePapers";
 import { trackDownload } from "@/lib/trackDownload";
 import type { Paper } from "@/types/paper";
 
@@ -12,6 +13,14 @@ export default function PaperCard({ paper }: { paper: Paper }) {
   async function handleDownload() {
     try {
       await trackDownload(paper.id);
+      updatePaperInLists(paper.id, (currentPaper) => ({
+        ...currentPaper,
+        downloadCount: currentPaper.downloadCount + 1,
+      }));
+      updatePaperInCache(paper.id, (currentPaper) => ({
+        ...currentPaper,
+        downloadCount: currentPaper.downloadCount + 1,
+      }));
       window.open(paper.pdfUrl, "_blank", "noopener,noreferrer");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Download failed");
@@ -19,13 +28,7 @@ export default function PaperCard({ paper }: { paper: Paper }) {
   }
 
   return (
-    <motion.article
-      className="glass-panel glass-panel-interactive flex h-full flex-col justify-between p-5"
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      whileHover={{ y: -3 }}
-      transition={{ duration: 0.2 }}
-    >
+    <article className="fade-in-up lift-on-hover glass-panel glass-panel-interactive flex h-full flex-col justify-between p-5">
       <div>
         <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg border border-white/10 bg-white/10 text-teal-100">
           <FileText className="h-5 w-5" aria-hidden="true" />
@@ -51,6 +54,6 @@ export default function PaperCard({ paper }: { paper: Paper }) {
           Download
         </button>
       </div>
-    </motion.article>
+    </article>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import {
   ShieldCheck,
@@ -12,7 +12,7 @@ import {
 import EmptyState from "@/components/EmptyState";
 import LoadingSkeleton from "@/components/LoadingSkeleton";
 import { useAuth } from "@/hooks/useAuth";
-import { useUsers } from "@/hooks/useUsers";
+import { updateManagedUserInCache, useUsers } from "@/hooks/useUsers";
 import { formatDate } from "@/lib/formatDate";
 import {
   grantAdminAccess,
@@ -25,10 +25,11 @@ export default function UserAccessManager() {
   const { user: currentUser } = useAuth();
   const { users, loading, error } = useUsers();
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
 
   const filteredUsers = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const term = deferredSearch.trim().toLowerCase();
 
     if (!term) {
       return users;
@@ -40,7 +41,7 @@ export default function UserAccessManager() {
         user.displayName.toLowerCase().includes(term)
       );
     });
-  }, [search, users]);
+  }, [deferredSearch, users]);
 
   const adminUsers = filteredUsers.filter((user) => user.isAdmin);
 
@@ -54,6 +55,10 @@ export default function UserAccessManager() {
 
     try {
       await grantAdminAccess(targetUser, currentUser);
+      updateManagedUserInCache(targetUser.uid, (user) => ({
+        ...user,
+        isAdmin: true,
+      }));
       toast.success(`${targetUser.email} is now an admin`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not update admin");
@@ -73,6 +78,10 @@ export default function UserAccessManager() {
 
     try {
       await removeAdminAccess(targetUser.uid);
+      updateManagedUserInCache(targetUser.uid, (user) => ({
+        ...user,
+        isAdmin: false,
+      }));
       toast.success(`${targetUser.email} is no longer an admin`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not update admin");
@@ -100,6 +109,13 @@ export default function UserAccessManager() {
       if (nextBannedState && targetUser.isAdmin && !targetUser.isOwner) {
         await removeAdminAccess(targetUser.uid);
       }
+
+      updateManagedUserInCache(targetUser.uid, (user) => ({
+        ...user,
+        isAdmin:
+          nextBannedState && user.isAdmin && !user.isOwner ? false : user.isAdmin,
+        isBanned: nextBannedState,
+      }));
 
       toast.success(
         nextBannedState

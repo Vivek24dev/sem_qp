@@ -1,87 +1,121 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { collection, onSnapshot, orderBy, query } from "firebase/firestore";
-import { db } from "@/firebase/firestore";
-import { DEFAULT_SUBJECTS, subjectFromDoc } from "@/lib/getSubjects";
-import { paperFromDoc } from "@/lib/getPapers";
-import type { Paper } from "@/types/paper";
+import { useEffect, useSyncExternalStore } from "react";
+import { createCachedResourceStore } from "@/lib/cachedResourceStore";
+import { getSubjectPaperCounts, getSubjects } from "@/lib/getSubjects";
+import { useAuth } from "@/hooks/useAuth";
 import type { Subject } from "@/types/subject";
 
+const SUBJECTS_KEY = "all";
+
+const subjectsStore = createCachedResourceStore<Subject[]>({
+  fallbackErrorMessage: "Could not load subjects.",
+  fetcher: () => getSubjects(),
+  getInitialData: () => [],
+});
+
+let countRefreshPromise: Promise<void> | null = null;
+let countsLoadedForSubjectIds = "";
+
 export function useSubjects() {
-  const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { user, isBanned } = useAuth();
+  const snapshot = useSyncExternalStore(
+    (listener) => subjectsStore.subscribe(SUBJECTS_KEY, listener),
+    () => subjectsStore.getSnapshot(SUBJECTS_KEY),
+    () => subjectsStore.getSnapshot(SUBJECTS_KEY),
+  );
 
   useEffect(() => {
-    const firestore = db;
+    void subjectsStore.load(SUBJECTS_KEY).catch(() => {});
+  }, []);
 
-    if (!firestore) {
-      setSubjects(DEFAULT_SUBJECTS);
-      setLoading(false);
+  useEffect(() => {
+    if (!snapshot.loaded || !user || isBanned) {
       return;
     }
 
-    let latestSubjects: Subject[] = [];
-    let latestPapers: Paper[] = [];
-    let hasSubjects = false;
-    let hasPapers = false;
+    void refreshSubjectCounts(snapshot.data).catch(() => {});
+  }, [isBanned, snapshot.data, snapshot.loaded, user]);
 
-    function publish() {
-      if (!hasSubjects || !hasPapers) {
-        return;
-      }
+  return {
+    error: snapshot.error,
+    loading: snapshot.loading || (!snapshot.loaded && snapshot.error === null),
+    subjects: snapshot.data,
+  };
+}
 
-      const counts = new Map<string, number>();
-
-      latestPapers.forEach((paper) => {
-        counts.set(paper.subjectId, (counts.get(paper.subjectId) ?? 0) + 1);
-      });
-
-      setSubjects(
-        latestSubjects.map((subject) => ({
-          ...subject,
-          paperCount: counts.get(subject.id) ?? 0,
-        })),
-      );
-      setLoading(false);
+export function addSubjectToCache(subject: Subject) {
+  subjectsStore.mutate(SUBJECTS_KEY, (subjects) => {
+    if (subjects.some((existingSubject) => existingSubject.id === subject.id)) {
+      return subjects;
     }
 
-    const subjectsQuery = query(
-      collection(firestore, "subjects"),
-      orderBy("createdAt"),
-    );
-    const unsubscribeSubjects = onSnapshot(
-      subjectsQuery,
-      (snapshot) => {
-        latestSubjects = snapshot.docs.map(subjectFromDoc);
-        hasSubjects = true;
-        publish();
-      },
-      (snapshotError) => {
-        setError(snapshotError.message);
-        setLoading(false);
-      },
-    );
+    return [...subjects, subject];
+  });
+}
 
-    const unsubscribePapers = onSnapshot(
-      collection(firestore, "papers"),
-      (snapshot) => {
-        latestPapers = snapshot.docs.map(paperFromDoc);
-        hasPapers = true;
-        publish();
-      },
-      (snapshotError) => {
-        setError(snapshotError.message);
-        setLoading(false);
-      },
-    );
+export function removeSubjectFromCache(subjectId: string) {
+  subjectsStore.mutate(SUBJECTS_KEY, (subjects) =>
+    subjects.filter((subject) => subject.id !== subjectId),
+  );
+}
 
-    return () => {
-      unsubscribeSubjects();
-      unsubscribePapers();
-    };
-  }, []);
+export function changeSubjectPaperCount(subjectId: string, change: number) {
+  subjectsStore.mutate(SUBJECTS_KEY, (subjects) =>
+    subjects.map((subject) =>
+      subject.id === subjectId
+        ? {
+            ...subject,
+            paperCount: Math.max(0, (subject.paperCount ?? 0) + change),
+          }
+        : subject,
+    ),
+  );
+}
 
-  return { subjects, loading, error };
+export function refreshSubjects() {
+  countsLoadedForSubjectIds = "";
+
+  return subjectsStore.load(SUBJECTS_KEY, { force: true }).then((subjects) => {
+    void refreshSubjectCounts(subjects, { force: true }).catch(() => {});
+
+    return subjects;
+  });
+}
+
+function refreshSubjectCounts(
+  subjects: Subject[],
+  options: { force?: boolean } = {},
+) {
+  const subjectIds = subjects.map((subject) => subject.id);
+  const subjectIdsKey = subjectIds.join("|");
+
+  if (subjectIds.length === 0) {
+    countsLoadedForSubjectIds = "";
+    return Promise.resolve();
+  }
+
+  if (!options.force && countsLoadedForSubjectIds === subjectIdsKey) {
+    return Promise.resolve();
+  }
+
+  if (countRefreshPromise) {
+    return countRefreshPromise;
+  }
+
+  countRefreshPromise = getSubjectPaperCounts(subjectIds)
+    .then((countsBySubjectId) => {
+      countsLoadedForSubjectIds = subjectIdsKey;
+      subjectsStore.mutate(SUBJECTS_KEY, (currentSubjects) =>
+        currentSubjects.map((subject) => ({
+          ...subject,
+          paperCount: countsBySubjectId.get(subject.id) ?? 0,
+        })),
+      );
+    })
+    .finally(() => {
+      countRefreshPromise = null;
+    });
+
+  return countRefreshPromise;
 }

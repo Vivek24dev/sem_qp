@@ -1,93 +1,45 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { collection, onSnapshot, orderBy, query } from "firebase/firestore";
-import { db } from "@/firebase/firestore";
-import { adminCheck } from "@/lib/adminCheck";
-import { userProfileFromDoc } from "@/lib/users";
-import type { ManagedUser, UserProfile } from "@/types/user";
+import { useEffect, useSyncExternalStore } from "react";
+import { createCachedResourceStore } from "@/lib/cachedResourceStore";
+import { getManagedUsers, sortManagedUsers } from "@/lib/users";
+import type { ManagedUser } from "@/types/user";
+
+const USERS_KEY = "all";
+
+const usersStore = createCachedResourceStore<ManagedUser[]>({
+  fallbackErrorMessage: "Could not load users.",
+  fetcher: () => getManagedUsers(),
+  getInitialData: () => [],
+});
 
 export function useUsers() {
-  const [users, setUsers] = useState<ManagedUser[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const snapshot = useSyncExternalStore(
+    (listener) => usersStore.subscribe(USERS_KEY, listener),
+    () => usersStore.getSnapshot(USERS_KEY),
+    () => usersStore.getSnapshot(USERS_KEY),
+  );
 
   useEffect(() => {
-    const firestore = db;
-
-    if (!firestore) {
-      setUsers([]);
-      setLoading(false);
-      return;
-    }
-
-    let latestUsers: UserProfile[] = [];
-    let adminIds = new Set<string>();
-    let hasUsers = false;
-    let hasAdmins = false;
-
-    function publish() {
-      if (!hasUsers || !hasAdmins) {
-        return;
-      }
-
-      const nextUsers = latestUsers
-        .map((user) => {
-          const isOwner = adminCheck(user.email);
-
-          return {
-            ...user,
-            isAdmin: isOwner || adminIds.has(user.uid),
-            isOwner,
-          } satisfies ManagedUser;
-        })
-        .sort((left, right) => {
-          if (left.isOwner !== right.isOwner) {
-            return left.isOwner ? -1 : 1;
-          }
-
-          if (left.isAdmin !== right.isAdmin) {
-            return left.isAdmin ? -1 : 1;
-          }
-
-          return left.email.localeCompare(right.email);
-        });
-
-      setUsers(nextUsers);
-      setLoading(false);
-    }
-
-    const unsubscribeUsers = onSnapshot(
-      query(collection(firestore, "users"), orderBy("email")),
-      (snapshot) => {
-        latestUsers = snapshot.docs.map(userProfileFromDoc);
-        hasUsers = true;
-        publish();
-      },
-      (snapshotError) => {
-        setError(snapshotError.message);
-        setLoading(false);
-      },
-    );
-
-    const unsubscribeAdmins = onSnapshot(
-      collection(firestore, "admins"),
-      (snapshot) => {
-        adminIds = new Set(snapshot.docs.map((adminDoc) => adminDoc.id));
-        hasAdmins = true;
-        publish();
-      },
-      (snapshotError) => {
-        setError(snapshotError.message);
-        setLoading(false);
-      },
-    );
-
-    return () => {
-      unsubscribeUsers();
-      unsubscribeAdmins();
-    };
+    void usersStore.load(USERS_KEY).catch(() => {});
   }, []);
 
-  return { users, loading, error };
+  return {
+    error: snapshot.error,
+    loading: snapshot.loading || (!snapshot.loaded && snapshot.error === null),
+    users: snapshot.data,
+  };
+}
+
+export function updateManagedUserInCache(
+  uid: string,
+  updater: (user: ManagedUser) => ManagedUser,
+) {
+  usersStore.mutate(USERS_KEY, (users) =>
+    sortManagedUsers(users.map((user) => (user.uid === uid ? updater(user) : user))),
+  );
+}
+
+export function refreshUsers() {
+  return usersStore.load(USERS_KEY, { force: true });
 }

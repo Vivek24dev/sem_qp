@@ -3,6 +3,8 @@
 import toast from "react-hot-toast";
 import { Download } from "lucide-react";
 import GlassCard from "@/components/GlassCard";
+import { updatePaperInCache } from "@/hooks/usePaper";
+import { updatePaperInLists } from "@/hooks/usePapers";
 import { trackDownload } from "@/lib/trackDownload";
 
 type PDFViewerProps = {
@@ -15,6 +17,14 @@ export default function PDFViewer({ paperId, src, title }: PDFViewerProps) {
   async function handleDownload() {
     try {
       await trackDownload(paperId);
+      updatePaperInLists(paperId, (paper) => ({
+        ...paper,
+        downloadCount: paper.downloadCount + 1,
+      }));
+      updatePaperInCache(paperId, (paper) => ({
+        ...paper,
+        downloadCount: paper.downloadCount + 1,
+      }));
       window.open(src, "_blank", "noopener,noreferrer");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Download failed");

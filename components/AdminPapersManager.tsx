@@ -5,8 +5,9 @@ import toast from "react-hot-toast";
 import { Check, Edit3, FileText, Trash2, X } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import LoadingSkeleton from "@/components/LoadingSkeleton";
-import { usePapers } from "@/hooks/usePapers";
-import { useSubjects } from "@/hooks/useSubjects";
+import { removePaperFromSingleCache, updatePaperInCache } from "@/hooks/usePaper";
+import { removePaperFromCache, updatePaperInLists, usePapers } from "@/hooks/usePapers";
+import { changeSubjectPaperCount, useSubjects } from "@/hooks/useSubjects";
 import { deletePaper, updatePaperTitle } from "@/lib/getPapers";
 import { formatDate } from "@/lib/formatDate";
 import type { Paper } from "@/types/paper";
@@ -31,7 +32,17 @@ export default function AdminPapersManager() {
     setSavingId(paperId);
 
     try {
-      await updatePaperTitle(paperId, draftTitle);
+      const cleanTitle = draftTitle.trim();
+
+      await updatePaperTitle(paperId, cleanTitle);
+      updatePaperInLists(paperId, (paper) => ({
+        ...paper,
+        title: cleanTitle,
+      }));
+      updatePaperInCache(paperId, (paper) => ({
+        ...paper,
+        title: cleanTitle,
+      }));
       toast.success("Title updated");
       setEditingId(null);
       setDraftTitle("");
@@ -49,6 +60,9 @@ export default function AdminPapersManager() {
 
     try {
       await deletePaper(paper);
+      removePaperFromCache(paper);
+      removePaperFromSingleCache(paper.id);
+      changeSubjectPaperCount(paper.subjectId, -1);
       toast.success("Paper deleted");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not delete");

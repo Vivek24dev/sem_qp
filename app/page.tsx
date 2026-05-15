@@ -1,7 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { motion } from "framer-motion";
+import { useDeferredValue, useMemo, useState } from "react";
 import { BookOpenCheck } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import LoadingSkeleton from "@/components/LoadingSkeleton";
@@ -12,9 +11,10 @@ import { useSubjects } from "@/hooks/useSubjects";
 export default function HomePage() {
   const { subjects, loading, error } = useSubjects();
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
 
   const filteredSubjects = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const term = deferredSearch.trim().toLowerCase();
 
     if (!term) {
       return subjects;
@@ -23,16 +23,11 @@ export default function HomePage() {
     return subjects.filter((subject) =>
       subject.name.toLowerCase().includes(term),
     );
-  }, [search, subjects]);
+  }, [deferredSearch, subjects]);
 
   return (
     <main className="page-shell">
-      <motion.section
-        className="mb-8 grid gap-5 lg:grid-cols-[1fr_360px] lg:items-end"
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3 }}
-      >
+      <section className="fade-in-up mb-8 grid gap-5 lg:grid-cols-[1fr_360px] lg:items-end">
         <div>
           <p className="section-kicker">Question Papers</p>
           <h1 className="mt-3 max-w-3xl text-4xl font-bold leading-tight text-stone-50 sm:text-5xl">
@@ -49,7 +44,7 @@ export default function HomePage() {
           onChange={setSearch}
           placeholder="Search subjects"
         />
-      </motion.section>
+      </section>
 
       <section>
         <div className="section-heading">

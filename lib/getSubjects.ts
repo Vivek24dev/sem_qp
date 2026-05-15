@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
   orderBy,
@@ -14,6 +15,7 @@ import {
   type QueryDocumentSnapshot,
 } from "firebase/firestore";
 import { db } from "@/firebase/firestore";
+import { getFirebaseErrorMessage } from "@/lib/firebaseError";
 import type { Subject } from "@/types/subject";
 
 export const DEFAULT_SUBJECTS: Subject[] = [
@@ -71,7 +73,6 @@ export function subjectFromDoc(
     name: data.name ?? document.id,
     icon: data.icon ?? "",
     createdAt: data.createdAt ?? null,
-    paperCount: 0,
   };
 }
 
@@ -82,38 +83,66 @@ export async function getSubjects() {
     return DEFAULT_SUBJECTS;
   }
 
-  const subjectsQuery = query(
-    collection(firestore, "subjects"),
-    orderBy("createdAt"),
-  );
-  const snapshot = await getDocs(subjectsQuery);
+  try {
+    const subjectsQuery = query(
+      collection(firestore, "subjects"),
+      orderBy("createdAt"),
+    );
+    const snapshot = await getDocs(subjectsQuery);
 
-  return snapshot.docs.map(subjectFromDoc);
+    return snapshot.docs.map(subjectFromDoc);
+  } catch (error) {
+    throw new Error(getFirebaseErrorMessage(error, "Could not load subjects."));
+  }
 }
 
 export async function getSubjectsWithCounts() {
-  const subjects = await getSubjects();
+  try {
+    const subjects = await getSubjects();
+
+    let countsBySubjectId = new Map<string, number>();
+
+    try {
+      countsBySubjectId = await getSubjectPaperCounts(
+        subjects.map((subject) => subject.id),
+      );
+    } catch {
+      return subjects;
+    }
+
+    return subjects.map((subject) => ({
+      ...subject,
+      paperCount: countsBySubjectId.get(subject.id) ?? 0,
+    }));
+  } catch (error) {
+    throw new Error(getFirebaseErrorMessage(error, "Could not load subjects."));
+  }
+}
+
+export async function getSubjectPaperCounts(subjectIds: string[]) {
   const firestore = db;
 
-  if (!firestore) {
-    return subjects;
+  if (!firestore || subjectIds.length === 0) {
+    return new Map<string, number>();
   }
 
-  const paperSnapshot = await getDocs(collection(firestore, "papers"));
-  const counts = new Map<string, number>();
+  try {
+    const counts = await Promise.all(
+      subjectIds.map(async (subjectId) => {
+        const countSnapshot = await getCountFromServer(
+          query(collection(firestore, "papers"), where("subjectId", "==", subjectId)),
+        );
 
-  paperSnapshot.docs.forEach((paperDoc) => {
-    const subjectId = paperDoc.data().subjectId as string | undefined;
+        return [subjectId, countSnapshot.data().count] as const;
+      }),
+    );
 
-    if (subjectId) {
-      counts.set(subjectId, (counts.get(subjectId) ?? 0) + 1);
-    }
-  });
-
-  return subjects.map((subject) => ({
-    ...subject,
-    paperCount: counts.get(subject.id) ?? 0,
-  }));
+    return new Map(counts);
+  } catch (error) {
+    throw new Error(
+      getFirebaseErrorMessage(error, "Could not load paper counts."),
+    );
+  }
 }
 
 export async function getSubjectById(id: string) {
@@ -123,27 +152,33 @@ export async function getSubjectById(id: string) {
     return DEFAULT_SUBJECTS.find((subject) => subject.id === id) ?? null;
   }
 
-  const subjectSnapshot = await getDoc(doc(firestore, "subjects", id));
+  try {
+    const subjectSnapshot = await getDoc(doc(firestore, "subjects", id));
 
-  if (!subjectSnapshot.exists()) {
-    return null;
+    if (!subjectSnapshot.exists()) {
+      return null;
+    }
+
+    const data = subjectSnapshot.data();
+
+    return {
+      id: data.id ?? subjectSnapshot.id,
+      name: data.name ?? subjectSnapshot.id,
+      icon: data.icon ?? "",
+      createdAt: data.createdAt ?? null,
+      paperCount: 0,
+    } satisfies Subject;
+  } catch (error) {
+    throw new Error(getFirebaseErrorMessage(error, "Could not load subject."));
   }
-
-  const data = subjectSnapshot.data();
-
-  return {
-    id: data.id ?? subjectSnapshot.id,
-    name: data.name ?? subjectSnapshot.id,
-    icon: data.icon ?? "",
-    createdAt: data.createdAt ?? null,
-    paperCount: 0,
-  } satisfies Subject;
 }
 
 export async function addSubject({
+  existingSubjectIds,
   name,
   icon,
 }: {
+  existingSubjectIds?: Iterable<string>;
   name: string;
   icon: string;
 }) {
@@ -160,27 +195,46 @@ export async function addSubject({
   }
 
   const subjectId = slugify(cleanName);
-  const subjectRef = doc(firestore, "subjects", subjectId);
-  const existingSubject = await getDoc(subjectRef);
 
-  if (existingSubject.exists()) {
-    throw new Error("A subject with this name already exists.");
+  if (!subjectId) {
+    throw new Error("Enter a valid subject name.");
   }
 
-  const subject = {
-    id: subjectId,
-    name: cleanName,
-    icon: icon.trim() || `/icons/${subjectId}.png`,
-    createdAt: serverTimestamp(),
-  };
+  try {
+    const knownSubjectIds = existingSubjectIds
+      ? new Set(Array.from(existingSubjectIds))
+      : null;
+    const subjectRef = doc(firestore, "subjects", subjectId);
 
-  await setDoc(subjectRef, subject);
+    if (knownSubjectIds?.has(subjectId)) {
+      throw new Error("A subject with this name already exists.");
+    }
 
-  return {
-    ...subject,
-    createdAt: new Date(),
-    paperCount: 0,
-  } satisfies Subject;
+    if (!knownSubjectIds) {
+      const existingSubject = await getDoc(subjectRef);
+
+      if (existingSubject.exists()) {
+        throw new Error("A subject with this name already exists.");
+      }
+    }
+
+    const subject = {
+      id: subjectId,
+      name: cleanName,
+      icon: icon.trim() || `/icons/${subjectId}.png`,
+      createdAt: serverTimestamp(),
+    };
+
+    await setDoc(subjectRef, subject);
+
+    return {
+      ...subject,
+      createdAt: new Date(),
+      paperCount: 0,
+    } satisfies Subject;
+  } catch (error) {
+    throw new Error(getFirebaseErrorMessage(error, "Could not add subject."));
+  }
 }
 
 export async function deleteSubject(id: string) {
@@ -190,19 +244,23 @@ export async function deleteSubject(id: string) {
     throw new Error("Add Firebase environment variables before deleting subjects.");
   }
 
-  const batch = writeBatch(firestore);
-  const papersQuery = query(
-    collection(firestore, "papers"),
-    where("subjectId", "==", id),
-  );
-  const papersSnapshot = await getDocs(papersQuery);
+  try {
+    const batch = writeBatch(firestore);
+    const papersQuery = query(
+      collection(firestore, "papers"),
+      where("subjectId", "==", id),
+    );
+    const papersSnapshot = await getDocs(papersQuery);
 
-  papersSnapshot.docs.forEach((paperDoc) => {
-    batch.delete(paperDoc.ref);
-  });
+    papersSnapshot.docs.forEach((paperDoc) => {
+      batch.delete(paperDoc.ref);
+    });
 
-  batch.delete(doc(firestore, "subjects", id));
-  await batch.commit();
+    batch.delete(doc(firestore, "subjects", id));
+    await batch.commit();
+  } catch (error) {
+    throw new Error(getFirebaseErrorMessage(error, "Could not delete subject."));
+  }
 }
 
 export async function seedDefaultSubjects() {
@@ -212,23 +270,29 @@ export async function seedDefaultSubjects() {
     throw new Error("Add Firebase environment variables before seeding subjects.");
   }
 
-  const batch = writeBatch(firestore);
+  try {
+    const batch = writeBatch(firestore);
 
-  DEFAULT_SUBJECTS.forEach((subject) => {
-    const subjectRef = doc(firestore, "subjects", subject.id);
-    batch.set(
-      subjectRef,
-      {
-        id: subject.id,
-        name: subject.name,
-        icon: subject.icon,
-        createdAt: serverTimestamp(),
-      },
-      { merge: true },
+    DEFAULT_SUBJECTS.forEach((subject) => {
+      const subjectRef = doc(firestore, "subjects", subject.id);
+      batch.set(
+        subjectRef,
+        {
+          id: subject.id,
+          name: subject.name,
+          icon: subject.icon,
+          createdAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+    });
+
+    await batch.commit();
+  } catch (error) {
+    throw new Error(
+      getFirebaseErrorMessage(error, "Could not add default subjects."),
     );
-  });
-
-  await batch.commit();
+  }
 }
 
 function slugify(value: string) {

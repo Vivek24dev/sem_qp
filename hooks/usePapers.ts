@@ -1,46 +1,76 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { collection, onSnapshot, orderBy, query } from "firebase/firestore";
-import { db } from "@/firebase/firestore";
-import { paperFromDoc } from "@/lib/getPapers";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { createCachedResourceStore } from "@/lib/cachedResourceStore";
+import { getPapers, sortPapersByUploadedAt } from "@/lib/getPapers";
 import type { Paper } from "@/types/paper";
 
+const ALL_PAPERS_KEY = "all";
+
+const papersStore = createCachedResourceStore<Paper[]>({
+  fallbackErrorMessage: "Could not load papers.",
+  fetcher: (key) =>
+    getPapers(key === ALL_PAPERS_KEY ? undefined : key.replace("subject:", "")),
+  getInitialData: () => [],
+});
+
 export function usePapers(subjectId?: string) {
-  const [papers, setPapers] = useState<Paper[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const key = useMemo(
+    () => (subjectId ? `subject:${subjectId}` : ALL_PAPERS_KEY),
+    [subjectId],
+  );
+  const snapshot = useSyncExternalStore(
+    (listener) => papersStore.subscribe(key, listener),
+    () => papersStore.getSnapshot(key),
+    () => papersStore.getSnapshot(key),
+  );
 
   useEffect(() => {
-    const firestore = db;
+    void papersStore.load(key).catch(() => {});
+  }, [key]);
 
-    if (!firestore) {
-      setPapers([]);
-      setLoading(false);
-      return;
-    }
+  return {
+    error: snapshot.error,
+    loading: snapshot.loading || (!snapshot.loaded && snapshot.error === null),
+    papers: snapshot.data,
+  };
+}
 
-    const papersQuery = query(
-      collection(firestore, "papers"),
-      orderBy("uploadedAt", "desc"),
-    );
+export function addPaperToCache(paper: Paper) {
+  papersStore.mutateMatching(
+    (key) => key === ALL_PAPERS_KEY || key === `subject:${paper.subjectId}`,
+    (papers) => {
+      if (papers.some((existingPaper) => existingPaper.id === paper.id)) {
+        return papers;
+      }
 
-    return onSnapshot(
-      papersQuery,
-      (snapshot) => {
-        const nextPapers = snapshot.docs
-          .map(paperFromDoc)
-          .filter((paper) => !subjectId || paper.subjectId === subjectId);
+      return sortPapersByUploadedAt([paper, ...papers]);
+    },
+  );
+}
 
-        setPapers(nextPapers);
-        setLoading(false);
-      },
-      (snapshotError) => {
-        setError(snapshotError.message);
-        setLoading(false);
-      },
-    );
-  }, [subjectId]);
+export function updatePaperInLists(
+  paperId: string,
+  updater: (paper: Paper) => Paper,
+) {
+  papersStore.mutateMatching(
+    () => true,
+    (papers) =>
+      sortPapersByUploadedAt(
+        papers.map((paper) => (paper.id === paperId ? updater(paper) : paper)),
+      ),
+  );
+}
 
-  return { papers, loading, error };
+export function removePaperFromCache(paper: Pick<Paper, "id" | "subjectId">) {
+  papersStore.mutateMatching(
+    (key) => key === ALL_PAPERS_KEY || key === `subject:${paper.subjectId}`,
+    (papers) => papers.filter((existingPaper) => existingPaper.id !== paper.id),
+  );
+}
+
+export function refreshPapers(subjectId?: string) {
+  const key = subjectId ? `subject:${subjectId}` : ALL_PAPERS_KEY;
+
+  return papersStore.load(key, { force: true });
 }

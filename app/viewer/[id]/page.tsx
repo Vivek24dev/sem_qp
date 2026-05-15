@@ -5,7 +5,7 @@ import EmptyState from "@/components/EmptyState";
 import LoadingSkeleton from "@/components/LoadingSkeleton";
 import PDFViewer from "@/components/PDFViewer";
 import ProtectedRoute from "@/components/ProtectedRoute";
-import { usePapers } from "@/hooks/usePapers";
+import { usePaper } from "@/hooks/usePaper";
 
 export default function ViewerPage() {
   return (
@@ -19,8 +19,7 @@ export default function ViewerPage() {
 
 function ViewerPageContent() {
   const params = useParams<{ id: string }>();
-  const { papers, loading, error } = usePapers();
-  const paper = papers.find((item) => item.id === params.id);
+  const { paper, loading, error } = usePaper(params.id);
 
   return (
     <>

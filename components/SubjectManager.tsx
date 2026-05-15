@@ -1,12 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { startTransition, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { Plus, RefreshCcw, Trash2 } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import GlassCard from "@/components/GlassCard";
 import LoadingSkeleton from "@/components/LoadingSkeleton";
-import { useSubjects } from "@/hooks/useSubjects";
+import {
+  addSubjectToCache,
+  refreshSubjects,
+  removeSubjectFromCache,
+  useSubjects,
+} from "@/hooks/useSubjects";
 import {
   addSubject,
   deleteSubject,
@@ -15,6 +20,7 @@ import {
 
 export default function SubjectManager() {
   const { subjects, loading } = useSubjects();
+  const subjectIds = useMemo(() => subjects.map((subject) => subject.id), [subjects]);
   const [name, setName] = useState("");
   const [icon, setIcon] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -25,10 +31,18 @@ export default function SubjectManager() {
     setIsSaving(true);
 
     try {
-      await addSubject({ name, icon });
+      const subject = await addSubject({
+        existingSubjectIds: loading ? undefined : subjectIds,
+        name,
+        icon,
+      });
+
+      addSubjectToCache(subject);
       toast.success("Subject added");
-      setName("");
-      setIcon("");
+      startTransition(() => {
+        setName("");
+        setIcon("");
+      });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not add subject");
     } finally {
@@ -43,6 +57,7 @@ export default function SubjectManager() {
 
     try {
       await deleteSubject(id);
+      removeSubjectFromCache(id);
       toast.success("Subject deleted");
     } catch (error) {
       toast.error(
@@ -56,6 +71,7 @@ export default function SubjectManager() {
 
     try {
       await seedDefaultSubjects();
+      await refreshSubjects();
       toast.success("Default subjects added");
     } catch (error) {
       toast.error(
@@ -127,7 +143,9 @@ export default function SubjectManager() {
               <div>
                 <h3 className="font-semibold text-stone-50">{subject.name}</h3>
                 <p className="text-sm text-stone-300">
-                  {subject.paperCount ?? 0} papers
+                  {typeof subject.paperCount === "number"
+                    ? `${subject.paperCount} papers`
+                    : "Counting papers..."}
                 </p>
               </div>
               <button
