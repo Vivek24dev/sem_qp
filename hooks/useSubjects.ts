@@ -2,7 +2,11 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { createCachedResourceStore } from "@/lib/cachedResourceStore";
-import { getSubjectPaperCounts, getSubjects } from "@/lib/getSubjects";
+import {
+  DEFAULT_SUBJECTS,
+  getSubjectPaperCounts,
+  getSubjects,
+} from "@/lib/getSubjects";
 import { useAuth } from "@/hooks/useAuth";
 import type { Subject } from "@/types/subject";
 
@@ -11,7 +15,7 @@ const SUBJECTS_KEY = "all";
 const subjectsStore = createCachedResourceStore<Subject[]>({
   fallbackErrorMessage: "Could not load subjects.",
   fetcher: () => getSubjects(),
-  getInitialData: () => [],
+  getInitialData: () => DEFAULT_SUBJECTS,
 });
 
 let countRefreshPromise: Promise<void> | null = null;

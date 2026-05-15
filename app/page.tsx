@@ -24,6 +24,7 @@ export default function HomePage() {
       subject.name.toLowerCase().includes(term),
     );
   }, [deferredSearch, subjects]);
+  const hasVisibleSubjects = filteredSubjects.length > 0;
 
   return (
     <main className="page-shell">
@@ -60,21 +61,21 @@ export default function HomePage() {
           </div>
         </div>
 
-        {error ? (
+        {error && !hasVisibleSubjects ? (
           <EmptyState title="Could not load subjects" description={error} />
-        ) : loading ? (
-          <LoadingSkeleton />
-        ) : filteredSubjects.length === 0 ? (
-          <EmptyState
-            title="No matching subjects"
-            description="Try another search or add subjects from the admin dashboard."
-          />
-        ) : (
+        ) : hasVisibleSubjects ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {filteredSubjects.map((subject) => (
               <SubjectCard key={subject.id} subject={subject} />
             ))}
           </div>
+        ) : loading ? (
+          <LoadingSkeleton />
+        ) : (
+          <EmptyState
+            title="No matching subjects"
+            description="Try another search or add subjects from the admin dashboard."
+          />
         )}
       </section>
     </main>
