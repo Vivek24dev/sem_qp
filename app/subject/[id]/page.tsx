@@ -5,11 +5,22 @@ import { useParams } from "next/navigation";
 import EmptyState from "@/components/EmptyState";
 import LoadingSkeleton from "@/components/LoadingSkeleton";
 import PaperCard from "@/components/PaperCard";
+import ProtectedRoute from "@/components/ProtectedRoute";
 import SearchBar from "@/components/SearchBar";
 import { usePapers } from "@/hooks/usePapers";
 import { useSubjects } from "@/hooks/useSubjects";
 
 export default function SubjectPage() {
+  return (
+    <main className="page-shell">
+      <ProtectedRoute>
+        <SubjectPageContent />
+      </ProtectedRoute>
+    </main>
+  );
+}
+
+function SubjectPageContent() {
   const params = useParams<{ id: string }>();
   const subjectId = params.id;
   const { subjects } = useSubjects();
@@ -28,7 +39,7 @@ export default function SubjectPage() {
   }, [papers, search]);
 
   return (
-    <main className="page-shell">
+    <>
       <section className="mb-6 grid gap-4 lg:grid-cols-[1fr_360px] lg:items-end">
         <div>
           <p className="section-kicker">Subject</p>
@@ -62,6 +73,6 @@ export default function SubjectPage() {
           ))}
         </div>
       )}
-    </main>
+    </>
   );
 }

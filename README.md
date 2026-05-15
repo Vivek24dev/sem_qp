@@ -20,18 +20,29 @@ A simple full-stack question paper manager for personal semester study use.
 - `/admin` -> Admin dashboard
 - `/admin/upload` -> Add PDF links or upload PDFs
 - `/admin/subjects` -> Add or delete subjects
-- `/subject/[id]` -> Subject papers with title search
-- `/viewer/[id]` -> In-site PDF preview
+- `/subject/[id]` -> Signed-in subject papers with title search
+- `/viewer/[id]` -> Signed-in in-site PDF preview
 
 ## Admin Access
 
-Only this email can access admin pages:
+The owner admin email for this client project is:
 
 ```text
-shreedharmm3@gmail.com
+xabcd7896@gmail.com
 ```
 
-Other signed-in users can browse, preview, and download papers.
+This owner account can open the dashboard immediately and can add or remove other
+admins from the user access section.
+
+All users must sign in with Google before they can open subject papers, preview
+PDFs, or download files.
+
+Admins can:
+
+- add or remove admins
+- view signed-in user details
+- ban or unban users
+- manage subjects and papers
 
 ## Firebase Setup
 
@@ -66,6 +77,12 @@ Free workflow:
 3. Copy the share link.
 4. Paste it into `Add PDF link`.
 
+Important:
+
+- Portal login now protects paper access inside this app.
+- Google Drive links can still be shared outside the app after a signed-in user opens them.
+- For stricter file protection, prefer Firebase Storage uploads with the deployed storage rules.
+
 The app saves only the title, subject, link, upload date, and download count in
 Firestore. This avoids Firebase Storage completely.
 
@@ -96,6 +113,34 @@ Storage.
   uploadedAt: Timestamp;
   downloadCount: number;
   storagePath?: string;
+}
+```
+
+`users` collection:
+
+```ts
+{
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL: string;
+  createdAt: Timestamp;
+  lastLoginAt: Timestamp;
+  lastSeenAt: Timestamp;
+  isBanned: boolean;
+}
+```
+
+`admins` collection:
+
+```ts
+{
+  uid: string;
+  email: string;
+  displayName: string;
+  addedAt: Timestamp;
+  addedByUid: string;
+  addedByEmail: string;
 }
 ```
 
@@ -142,7 +187,8 @@ npm start
 
 ## First Admin Steps
 
-1. Sign in with `shreedharmm3@gmail.com`.
+1. Sign in with `xabcd7896@gmail.com`.
 2. Open `/admin/subjects`.
 3. Click `Add defaults` to create ADA, MC, DBMS, GT, Biology, and UHV.
 4. Open `/admin/upload` and add Google Drive PDF links subject-wise.
+5. Open `/admin` to manage users, promote admins, or ban accounts.

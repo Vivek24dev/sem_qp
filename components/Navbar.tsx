@@ -22,8 +22,8 @@ const adminLinks = [
 
 export default function Navbar() {
   const pathname = usePathname();
-  const { user, isAdmin } = useAuth();
-  const links = isAdmin ? [...baseLinks, ...adminLinks] : baseLinks;
+  const { user, isAdmin, isBanned } = useAuth();
+  const links = isAdmin && !isBanned ? [...baseLinks, ...adminLinks] : baseLinks;
 
   async function handleLogout() {
     await logout();
@@ -39,7 +39,7 @@ export default function Navbar() {
               QP
             </span>
             <span className="text-sm font-semibold uppercase tracking-[0.2em] text-stone-100">
-              Fourth Sem
+              Study Library
             </span>
           </Link>
 

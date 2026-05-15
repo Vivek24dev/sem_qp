@@ -1,5 +1,9 @@
-export const ADMIN_EMAIL = "shreedharmm3@gmail.com";
+export const ADMIN_EMAIL = "xabcd7896@gmail.com";
 
-export function adminCheck(email?: string | null) {
-  return email?.trim().toLowerCase() === ADMIN_EMAIL;
+export function normalizeEmail(email?: string | null) {
+  return email?.trim().toLowerCase() ?? "";
+}
+
+export function adminCheck(email?: string | null, hasAdminRecord = false) {
+  return hasAdminRecord || normalizeEmail(email) === ADMIN_EMAIL;
 }

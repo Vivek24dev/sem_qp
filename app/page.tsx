@@ -36,11 +36,11 @@ export default function HomePage() {
         <div>
           <p className="section-kicker">Question Papers</p>
           <h1 className="mt-3 max-w-3xl text-4xl font-bold leading-tight text-stone-50 sm:text-5xl">
-            Fourth semester study library
+            Study Library
           </h1>
           <p className="mt-4 max-w-2xl text-base leading-7 text-stone-300">
-            Browse subjects, preview PDFs, and keep download counts synced with
-            Firestore.
+            Browse subjects here, then sign in with Google before opening papers,
+            viewing PDFs, or downloading files from the library.
           </p>
         </div>
 

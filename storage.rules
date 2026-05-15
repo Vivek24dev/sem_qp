@@ -2,13 +2,36 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return isSignedIn()
+        && request.auth.token.email == "xabcd7896@gmail.com";
+    }
+
+    function isBanned() {
+      return isSignedIn()
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.isBanned == true;
+    }
+
     function isAdmin() {
-      return request.auth != null
-        && request.auth.token.email == "shreedharmm3@gmail.com";
+      return isSignedIn()
+        && !isBanned()
+        && (
+          isOwner()
+          || firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isActiveUser() {
+      return isSignedIn() && !isBanned();
     }
 
     match /papers/{allPaths=**} {
-      allow read: if true;
+      allow read: if isActiveUser();
       allow create, update: if isAdmin()
         && request.resource.contentType == "application/pdf";
       allow delete: if isAdmin();

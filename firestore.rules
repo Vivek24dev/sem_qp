@@ -2,9 +2,40 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return isSignedIn()
+        && request.auth.token.email == "xabcd7896@gmail.com";
+    }
+
+    function isBanned() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isBanned == true;
+    }
+
     function isAdmin() {
-      return request.auth != null
-        && request.auth.token.email == "shreedharmm3@gmail.com";
+      return isSignedIn()
+        && !isBanned()
+        && (
+          isOwner()
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isOwnUser(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isOwnerEmail(email) {
+      return email == "xabcd7896@gmail.com";
+    }
+
+    function isActiveUser() {
+      return isSignedIn() && !isBanned();
     }
 
     match /subjects/{subjectId} {
@@ -13,13 +44,58 @@ service cloud.firestore {
     }
 
     match /papers/{paperId} {
-      allow read: if true;
+      allow read: if isActiveUser();
       allow create, delete: if isAdmin();
       allow update: if isAdmin()
         || (
+          isActiveUser()
+          &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(["downloadCount"])
           && request.resource.data.downloadCount == resource.data.downloadCount + 1
         );
+    }
+
+    match /users/{userId} {
+      allow read: if isAdmin() || isOwnUser(userId);
+      allow create: if isOwnUser(userId)
+        && request.resource.data.keys().hasOnly([
+          "uid",
+          "email",
+          "displayName",
+          "photoURL",
+          "createdAt",
+          "lastLoginAt",
+          "lastSeenAt",
+          "isBanned"
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.isBanned == false;
+      allow update: if (
+          isAdmin()
+          && !isOwnerEmail(resource.data.email)
+        )
+        || (
+          isOwnUser(userId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            "email",
+            "displayName",
+            "photoURL",
+            "lastLoginAt",
+            "lastSeenAt"
+          ])
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.email == request.auth.token.email
+          && request.resource.data.isBanned == resource.data.isBanned
+        );
+      allow delete: if false;
+    }
+
+    match /admins/{adminId} {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == adminId);
+      allow create: if isAdmin() || (isOwner() && request.auth.uid == adminId);
+      allow update: if isAdmin() || (isOwner() && request.auth.uid == adminId);
+      allow delete: if isAdmin() && request.auth.uid != adminId;
     }
   }
 }

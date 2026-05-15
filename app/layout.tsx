@@ -11,8 +11,8 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: "Fourth Sem QP",
-  description: "Personal question paper manager for fourth semester study.",
+  title: "Study Library",
+  description: "Question paper manager for the study library.",
 };
 
 export default function RootLayout({
